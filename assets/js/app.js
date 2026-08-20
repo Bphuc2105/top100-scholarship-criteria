@@ -612,7 +612,7 @@ function renderPlan(plan) {
     <div class="export-actions" role="group" aria-label="Xuất lộ trình">
       <button type="button" id="export-plan-pdf" class="btn btn-primary">Tải PDF lộ trình</button>
       <button type="button" id="print-plan-sheet" class="btn btn-ghost">In / lưu bằng trình duyệt</button>
-      <p class="export-note" id="export-status" role="status">File PDF gồm trường mục tiêu, điểm sẵn sàng, mốc thời gian và checklist bằng chứng.</p>
+      <p class="export-note" id="export-status" role="status">File PDF gồm trường mục tiêu, điểm sẵn sàng, mốc thời gian và checklist bằng chứng. Nếu trình duyệt chặn auto-download, app sẽ hiện link tải thủ công ngay tại đây.</p>
     </div>
 
     <header class="plan-card plan-hero">
@@ -1191,9 +1191,21 @@ async function buildPlanPdfBlob(plan) {
   return makePdfFromJpegs(jpegs);
 }
 
+let lastPdfUrl = null;
+
+function showManualDownloadLink(url, filename) {
+  const note = document.getElementById('export-status');
+  if (!note) return;
+  note.dataset.kind = 'ok';
+  note.innerHTML = `Đã tạo file PDF. Nếu trình duyệt không tự tải xuống, bấm <a id="manual-download-link" href="${esc(url)}" download="${esc(filename)}">vào đây để tải ${esc(filename)}</a> hoặc <a href="${esc(url)}" target="_blank" rel="noopener">mở PDF trong tab mới</a>.`;
+}
+
 function downloadPlanPdf(blob, filename) {
   if (!(blob instanceof Blob) || !blob.size) throw new Error('file PDF rỗng');
+  if (lastPdfUrl) URL.revokeObjectURL(lastPdfUrl);
   const url = URL.createObjectURL(blob);
+  lastPdfUrl = url;
+  showManualDownloadLink(url, filename);
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
@@ -1202,7 +1214,6 @@ function downloadPlanPdf(blob, filename) {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
   return filename;
 }
 
@@ -1254,7 +1265,9 @@ async function handleExportClick(btn) {
 
   try {
     const filename = await exportPlanPdf(plan);
-    setExportNote(`Đã tải ${filename}.`, 'ok');
+    if (!document.getElementById('manual-download-link')) {
+      setExportNote(`Đã tải ${filename}.`, 'ok');
+    }
   } catch (err) {
     setExportNote(`Không tạo được PDF (${err.message}). Đang mở hộp thoại in — chọn "Save as PDF" để lưu file.`, 'warn');
     printPlanFallback(plan);
@@ -1433,7 +1446,10 @@ function init() {
     }, 0);
   });
 
-  if (printBtn) printBtn.addEventListener('click', () => printPlanFallback(state.plan));
+  if (printBtn) printBtn.addEventListener('click', () => {
+    if (state.plan) handleExportClick(printBtn);
+    else printPlanFallback(state.plan);
+  });
 
   loadData();
 }

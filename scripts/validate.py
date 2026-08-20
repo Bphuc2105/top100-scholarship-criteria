@@ -48,7 +48,7 @@ for needle in ['target-university', 'profile-inputs', 'generate-plan', 'plan-out
     if needle not in index: fail(f'planner UI missing {needle}')
 for needle in ['generateScholarshipPlan', 'calculateReadinessScore', 'renderPlan', 'top100_universities_scholarship_criteria.csv']:
     if needle not in app: fail(f'planner logic missing {needle}')
-for needle in ['exportPlanPdf', 'downloadPlanPdf', 'buildPrintablePlanHtml', 'application/pdf', 'scholarship-plan-']:
+for needle in ['exportPlanPdf', 'downloadPlanPdf', 'buildPrintablePlanHtml', 'application/pdf', 'scholarship-plan-', 'manual-download-link', 'showManualDownloadLink']:
     if needle not in app: fail(f'PDF export logic missing {needle}')
 for needle in ['.plan-card', '.readiness-meter', '.timeline', '.export-actions']:
     if needle not in css: fail(f'planner style missing {needle}')

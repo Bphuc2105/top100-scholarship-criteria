@@ -48,7 +48,7 @@ Cách dùng:
 2. Chọn bậc học và nhập điểm GPA, research, leadership, community impact, global exposure, professional impact, English readiness, số tháng còn lại tới deadline.
 3. Bấm `Tạo lộ trình`.
 4. App sẽ trả về readiness score, các gap ưu tiên, timeline theo tháng, weekly actions, checklist bằng chứng, essay spine và recommender strategy.
-5. Bấm `Tải PDF lộ trình` để xuất file PDF kế hoạch cá nhân hoá. Tính năng PDF chạy ngay trong trình duyệt, không cần backend; nút `In / lưu bằng trình duyệt` là fallback nếu trình duyệt chặn tải file.
+5. Bấm `Tải PDF lộ trình` để xuất file PDF kế hoạch cá nhân hoá. Nếu trình duyệt chặn auto-download, app sẽ hiện thêm link `vào đây để tải` và link `mở PDF trong tab mới` ngay dưới nút xuất file. Tính năng PDF chạy ngay trong trình duyệt, không cần backend; nút `In / lưu bằng trình duyệt` là fallback cuối cùng.
 
 ## Chạy lại phân tích
 
