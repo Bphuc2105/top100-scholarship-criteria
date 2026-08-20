@@ -1,0 +1,112 @@
+{
+  "top100_count": 100,
+  "countries_count": 22,
+  "top_countries": [
+    [
+      "United States",
+      25
+    ],
+    [
+      "United Kingdom",
+      18
+    ],
+    [
+      "Australia",
+      9
+    ],
+    [
+      "Hong Kong SAR",
+      5
+    ],
+    [
+      "China (Mainland)",
+      5
+    ],
+    [
+      "Germany",
+      5
+    ],
+    [
+      "Canada",
+      4
+    ],
+    [
+      "France",
+      4
+    ],
+    [
+      "Japan",
+      4
+    ],
+    [
+      "Switzerland",
+      3
+    ],
+    [
+      "South Korea",
+      3
+    ],
+    [
+      "Sweden",
+      3
+    ],
+    [
+      "Singapore",
+      2
+    ],
+    [
+      "Netherlands",
+      2
+    ],
+    [
+      "Malaysia",
+      1
+    ],
+    [
+      "Belgium",
+      1
+    ],
+    [
+      "Taiwan",
+      1
+    ],
+    [
+      "New Zealand",
+      1
+    ],
+    [
+      "Saudi Arabia",
+      1
+    ],
+    [
+      "Ireland",
+      1
+    ],
+    [
+      "Argentina",
+      1
+    ],
+    [
+      "Italy",
+      1
+    ]
+  ],
+  "scholarship_links_found": 33,
+  "winner_profile_sample_size": 82,
+  "winner_signal_counts": {
+    "academic_excellence": 52,
+    "research_publication": 64,
+    "leadership_initiative": 48,
+    "community_public_service": 56,
+    "global_cross_cultural": 40,
+    "professional_impact": 68
+  },
+  "winner_signal_percentages": {
+    "academic_excellence": 63.4,
+    "research_publication": 78.0,
+    "leadership_initiative": 58.5,
+    "community_public_service": 68.3,
+    "global_cross_cultural": 48.8,
+    "professional_impact": 82.9
+  }
+}

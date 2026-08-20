@@ -1,0 +1,21 @@
+{
+  "sample": "Knight-Hennessy Scholars 2025 public profile bios",
+  "sample_size": 82,
+  "method": "keyword-coded public bio signals; this is directional, not an admissions guarantee",
+  "signal_counts": {
+    "academic_excellence": 52,
+    "research_publication": 64,
+    "leadership_initiative": 48,
+    "community_public_service": 56,
+    "global_cross_cultural": 40,
+    "professional_impact": 68
+  },
+  "signal_percentages": {
+    "academic_excellence": 63.4,
+    "research_publication": 78.0,
+    "leadership_initiative": 58.5,
+    "community_public_service": 68.3,
+    "global_cross_cultural": 48.8,
+    "professional_impact": 82.9
+  }
+}

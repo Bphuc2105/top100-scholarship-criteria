@@ -1,0 +1,11 @@
+{
+  "name": "top100-scholarship-criteria",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dataset and Vietnamese guide for scholarship criteria at world top 100 universities, including public winner-profile signal statistics.",
+  "scripts": {
+    "build": "python3 scripts/build_datasets.py",
+    "analyze": "python3 scripts/analyze.py",
+    "test": "python3 scripts/validate.py"
+  }
+}
