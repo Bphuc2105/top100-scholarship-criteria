@@ -222,7 +222,17 @@ const state = {
   universities: [],
   signalPct: FALLBACK_SIGNAL_PCT,
   signalMeta: null,
+  plan: null,
 };
+
+/* Thư viện PDF nạp lazy từ CDN, chỉ khi người dùng bấm nút xuất. Không có mạng → fallback window.print(). */
+const PDF_ASSETS = {
+  jspdf: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js',
+  html2canvas: 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',
+};
+const PDF_SCRIPT_TIMEOUT_MS = 12000;
+const A4_PT = { width: 595.28, height: 841.89 };
+const PDF_SHEET_WIDTH_PX = 794; /* A4 ở 96dpi */
 
 /* ---------------------------------------------------------------- utils */
 
@@ -599,6 +609,12 @@ function renderPlan(plan) {
 
   const html = `
   <article class="plan">
+    <div class="export-actions" role="group" aria-label="Xuất lộ trình">
+      <button type="button" id="export-plan-pdf" class="btn btn-primary">Tải PDF lộ trình</button>
+      <button type="button" id="print-plan-sheet" class="btn btn-ghost">In / lưu bằng trình duyệt</button>
+      <p class="export-note" id="export-status" role="status">File PDF gồm trường mục tiêu, điểm sẵn sàng, mốc thời gian và checklist bằng chứng.</p>
+    </div>
+
     <header class="plan-card plan-hero">
       <p class="eyebrow">Lộ trình cá nhân hoá · tạo ngày ${esc(plan.generatedAt)}</p>
       <h2>${esc(uni.university)}</h2>
@@ -717,8 +733,21 @@ function renderPlan(plan) {
   </article>`;
 
   out.innerHTML = html;
+  state.plan = plan;
+
   const printBtn = document.getElementById('print-plan');
   if (printBtn) printBtn.hidden = false;
+
+  const exportBtn = document.getElementById('export-plan-pdf');
+  if (exportBtn) exportBtn.addEventListener('click', () => handleExportClick(exportBtn));
+  const sheetBtn = document.getElementById('print-plan-sheet');
+  if (sheetBtn) {
+    sheetBtn.addEventListener('click', () => {
+      setExportNote('Đang mở hộp thoại in — chọn "Save as PDF" / "Lưu dưới dạng PDF".', 'info');
+      printPlanFallback(plan);
+    });
+  }
+
   out.focus({ preventScroll: true });
   out.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -736,6 +765,504 @@ function renderSchoolContext(uni) {
       <li class="chip">${esc(tier.label)}</li>
     </ul>
     <p class="landscape"><strong>Bối cảnh học bổng:</strong> ${esc(uni.scholarship_landscape)}</p>`;
+}
+
+/* ----------------------------------------------------------- pdf export */
+
+/*
+ * CSS của bản in/PDF. Mọi selector đều bắt đầu bằng `.pdf-sheet` để khi chèn
+ * thẻ <style> này vào trang chính (lúc render ngầm để chụp) nó không đụng vào giao diện app.
+ */
+const PLAN_PRINT_CSS = `
+.pdf-sheet{width:${PDF_SHEET_WIDTH_PX}px;margin:0 auto;padding:34px 38px;background:#fff;color:#10201d;
+  font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;font-size:12px;line-height:1.55}
+.pdf-sheet *{box-sizing:border-box}
+.pdf-sheet h1{margin:0 0 6px;font-size:24px;line-height:1.2;letter-spacing:-.02em}
+.pdf-sheet h2{margin:0 0 8px;font-size:15px;color:#0f766e}
+.pdf-sheet h3{margin:0 0 4px;font-size:12.5px}
+.pdf-sheet p{margin:0 0 6px}
+.pdf-sheet ul,.pdf-sheet ol{margin:0 0 8px;padding-left:18px}
+.pdf-sheet li{margin:0 0 3px}
+.pdf-sheet strong{font-weight:700}
+.pdf-head{border-bottom:2px solid #0f766e;padding-bottom:12px;margin-bottom:14px}
+.pdf-eyebrow{color:#0f766e;font-weight:700;text-transform:uppercase;letter-spacing:.08em;font-size:9.5px}
+.pdf-meta{color:#5b6a66;font-weight:600}
+.pdf-landscape{background:#f0fdfa;border:1px solid #cdeae6;border-radius:8px;padding:8px 10px;margin-top:8px}
+.pdf-block{margin:0 0 16px;page-break-inside:avoid}
+.pdf-score{font-size:13px;margin-bottom:8px}
+.pdf-score strong{color:#0f766e;font-size:20px}
+.pdf-kv{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.pdf-kv li{border:1px solid #d9e7e4;border-radius:8px;padding:6px 10px;min-width:150px}
+.pdf-kv span{display:block;color:#5b6a66;font-size:9.5px;text-transform:uppercase;letter-spacing:.05em}
+.pdf-table{width:100%;border-collapse:collapse;margin:8px 0}
+.pdf-table th,.pdf-table td{border:1px solid #d9e7e4;padding:5px 7px;text-align:left}
+.pdf-table th{background:#f0fdfa;font-size:10px;text-transform:uppercase;letter-spacing:.03em;color:#0f766e}
+.pdf-table td+td{text-align:right;white-space:nowrap}
+.pdf-phase{border:1px solid #d9e7e4;border-radius:10px;padding:10px 12px;margin:0 0 8px;page-break-inside:avoid}
+.pdf-label{color:#5b6a66;font-weight:700;font-size:10px;text-transform:uppercase;letter-spacing:.05em;margin-top:6px}
+.pdf-note{color:#5b6a66;font-weight:600}
+.pdf-status{float:right;font-size:10px;font-weight:700;color:#0f766e;border:1px solid #cdeae6;
+  background:#f0fdfa;border-radius:99px;padding:1px 9px}
+.pdf-check{list-style:none;padding-left:0}
+.pdf-check li{position:relative;padding-left:20px}
+.pdf-check li::before{content:"";position:absolute;left:2px;top:4px;width:11px;height:11px;
+  border:1.4px solid #0f766e;border-radius:3px}
+.pdf-warn li{color:#7c3a00}
+.pdf-pills{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.pdf-pills li{border:1px solid #d9e7e4;border-radius:99px;padding:3px 9px;background:#f6faf9;font-size:10.5px}
+.pdf-links{list-style:none;padding-left:0}
+.pdf-links li{word-break:break-all;margin-bottom:4px}
+.pdf-links strong{display:block}
+.pdf-links span{color:#0f766e}
+.pdf-disclaimer{border-left:4px solid #f59e0b;background:#fff8e1;padding:8px 10px;border-radius:8px}
+.pdf-foot{border-top:1px solid #d9e7e4;margin-top:12px;padding-top:8px;color:#5b6a66;font-size:10px}
+`;
+
+function sheetList(items, cls) {
+  return `<ul class="${cls}">${items.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>`;
+}
+
+/* Nội dung tờ kế hoạch — dùng chung cho cả bản chụp thành PDF lẫn bản in fallback. */
+function buildPlanSheetHtml(plan) {
+  const r = plan.readiness;
+  const uni = plan.university;
+  const profile = plan.profile;
+  const degree = DEGREE_LABELS[profile.degree] || profile.degree;
+  const sample = state.signalMeta ? state.signalMeta.sample_size : 82;
+
+  return `
+  <div class="pdf-sheet">
+    <header class="pdf-head">
+      <p class="pdf-eyebrow">Lộ trình săn học bổng · tạo ngày ${esc(plan.generatedAt)}</p>
+      <h1>${esc(uni.university)}</h1>
+      <p class="pdf-meta">QS 2026: hạng ${esc(uni.qs_2026_rank)} · ${esc(uni.country)} · ${esc(plan.tier.label)}
+        · ${esc(degree)} · còn ${profile.months} tháng · GPA ${profile.gpaRaw}/${profile.gpaScale}</p>
+      <p class="pdf-landscape"><strong>Bối cảnh học bổng:</strong> ${esc(uni.scholarship_landscape)}</p>
+    </header>
+
+    <section class="pdf-block">
+      <h2>1. Điểm sẵn sàng</h2>
+      <p class="pdf-score"><strong>${r.overall}/100</strong> — ${esc(r.verdict.label)}</p>
+      <ul class="pdf-kv">
+        <li><span>Sức mạnh hồ sơ</span><strong>${r.profileScore}/100</strong></li>
+        <li><span>Tiếng Anh</span><strong>${r.englishScore}/100</strong></li>
+        <li><span>Khả thi theo thời gian</span><strong>${r.feasibility}%</strong></li>
+        <li><span>Thời lượng nên có</span><strong>~${r.monthsNeeded} tháng</strong></li>
+      </ul>
+      <table class="pdf-table">
+        <thead>
+          <tr><th>Tín hiệu</th><th>Hiện tại</th><th>Tham chiếu</th><th>Thiếu</th><th>Trọng số</th><th>% winner</th></tr>
+        </thead>
+        <tbody>
+          ${r.breakdown.map((s) => `<tr>
+            <td>${esc(s.label)}</td><td>${s.score}</td><td>${s.target}</td>
+            <td>${s.gap}</td><td>${round(s.weight * 100, 0)}%</td><td>${s.winnerPct}%</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+      <p class="pdf-note">Mức tham chiếu suy ra từ thứ hạng QS của trường và tỷ lệ tín hiệu trong ${esc(sample)} hồ sơ winner công khai.</p>
+    </section>
+
+    <section class="pdf-block">
+      <h2>2. Ba khoảng trống ưu tiên</h2>
+      ${r.focus.length
+        ? `<ol>${r.focus.map((g) => `<li><strong>${esc(g.label)}</strong> — hiện ${g.score}/100, mức tham chiếu ${g.target},
+            thiếu ${g.gap} điểm; trọng số ${round(g.weight * 100, 0)}% với trường này.</li>`).join('')}</ol>`
+        : '<p>Không còn khoảng trống lớn so với mức tham chiếu. Chuyển trọng tâm sang chất lượng essay, chọn đúng quỹ và luyện phỏng vấn.</p>'}
+    </section>
+
+    <section class="pdf-block">
+      <h2>3. Mốc thời gian</h2>
+      ${plan.timeline.map((phase) => `
+        <div class="pdf-phase">
+          <h3>${esc(phase.name)}</h3>
+          <p class="pdf-note">${esc(phase.window)} · ${esc(phase.span)}</p>
+          ${sheetList(phase.objectives, 'pdf-ul')}
+          <p class="pdf-label">Mốc phải đạt</p>
+          ${sheetList(phase.milestones, 'pdf-ul')}
+        </div>`).join('')}
+    </section>
+
+    <section class="pdf-block">
+      <h2>4. Hành động hằng tuần (${plan.weekly.total} giờ/tuần)</h2>
+      ${plan.weekly.blocks.map((b) => `
+        <div class="pdf-phase">
+          <h3>${esc(b.area)} — ${b.hours}h/tuần</h3>
+          ${sheetList(b.actions, 'pdf-ul')}
+        </div>`).join('')}
+    </section>
+
+    <section class="pdf-block">
+      <h2>5. Checklist bằng chứng</h2>
+      ${plan.evidence.map((group) => `
+        <div class="pdf-phase">
+          <h3>${esc(group.label)} <span class="pdf-status">${esc(group.statusLabel)}</span></h3>
+          ${sheetList(group.items, 'pdf-check')}
+        </div>`).join('')}
+    </section>
+
+    <section class="pdf-block">
+      <h2>6. Essay &amp; thư giới thiệu</h2>
+      <ul>${plan.essay.blocks.map((b) => `<li>${b}</li>`).join('')}</ul>
+      <p class="pdf-label">Lỗi hay gặp</p>
+      ${sheetList(plan.essay.mistakes, 'pdf-warn')}
+      <p class="pdf-label">Chọn người viết thư giới thiệu</p>
+      <ul>${plan.essay.recommenders.map((rec) => `<li><strong>${esc(rec.area)}:</strong> ${esc(rec.guidance)}</li>`).join('')}</ul>
+    </section>
+
+    <section class="pdf-block">
+      <h2>7. Đặc thù ${esc(uni.country)} &amp; nguồn tài trợ</h2>
+      ${sheetList(plan.countryNotes, 'pdf-ul')}
+      <p class="pdf-label">Tiêu chí trường yêu cầu chứng minh</p>
+      ${sheetList(plan.criteria, 'pdf-pills')}
+      <p class="pdf-label">Link cần mở</p>
+      <ul class="pdf-links">${plan.links.map((l) => `<li><strong>${esc(l.label)}</strong><span>${esc(l.href)}</span></li>`).join('')}</ul>
+    </section>
+
+    <section class="pdf-block">
+      <h2>8. Rủi ro &amp; giới hạn</h2>
+      ${sheetList(plan.risks, 'pdf-warn')}
+      <p class="pdf-disclaimer">Đây là <strong>hướng dẫn lập kế hoạch</strong>, không phải dự đoán kết quả và không phải cam kết được nhận
+        hay được cấp học bổng. Quyết định cuối cùng thuộc về hội đồng tuyển sinh của từng trường và từng quỹ.</p>
+    </section>
+
+    <p class="pdf-foot">Scholarship Planner · công cụ tĩnh chạy hoàn toàn trong trình duyệt ·
+      nguồn: QS World University Rankings 2026, Scholars4Dev, ${esc(sample)} hồ sơ công khai Knight-Hennessy Scholars 2025.</p>
+  </div>`;
+}
+
+/* Tài liệu HTML độc lập (dùng cho iframe in fallback). */
+function buildPrintablePlanHtml(plan) {
+  return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<title>Lộ trình học bổng — ${esc(plan.university.university)}</title>
+<style>html,body{margin:0;padding:0;background:#fff}@page{size:A4;margin:12mm}</style>
+<style>${PLAN_PRINT_CSS}</style>
+</head>
+<body>${buildPlanSheetHtml(plan)}</body>
+</html>`;
+}
+
+function sanitizeFileName(name) {
+  const slug = String(name == null ? '' : name)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 60)
+    .replace(/^-+|-+$/g, '');
+  return slug || 'ke-hoach';
+}
+
+function planFileName(plan) {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return `scholarship-plan-${sanitizeFileName(plan.university.university)}-${stamp}.pdf`;
+}
+
+const scriptPromises = new Map();
+
+function loadScript(src) {
+  if (scriptPromises.has(src)) return scriptPromises.get(src);
+  const promise = new Promise((resolve, reject) => {
+    const el = document.createElement('script');
+    let timer = 0;
+    const done = (fn, arg) => { window.clearTimeout(timer); el.onload = null; el.onerror = null; fn(arg); };
+    timer = window.setTimeout(() => done(reject, new Error('hết thời gian tải thư viện PDF')), PDF_SCRIPT_TIMEOUT_MS);
+    el.onload = () => done(resolve);
+    el.onerror = () => done(reject, new Error('không tải được thư viện PDF'));
+    el.src = src;
+    el.async = true;
+    el.crossOrigin = 'anonymous';
+    document.head.appendChild(el);
+  });
+  scriptPromises.set(src, promise);
+  promise.catch(() => scriptPromises.delete(src)); /* cho phép thử lại sau khi lỗi mạng */
+  return promise;
+}
+
+async function loadPdfEngine() {
+  if (!window.jspdf) await loadScript(PDF_ASSETS.jspdf);
+  if (!window.html2canvas) await loadScript(PDF_ASSETS.html2canvas);
+  const jsPDF = window.jspdf && window.jspdf.jsPDF;
+  if (typeof jsPDF !== 'function' || typeof window.html2canvas !== 'function') {
+    throw new Error('thư viện PDF không sẵn sàng');
+  }
+  return { jsPDF, html2canvas: window.html2canvas };
+}
+
+/* Render PDF tự thân: vẽ nội dung lên canvas A4 rồi đóng gói JPEG pages vào file PDF.
+ * Không phụ thuộc backend/CDN, nên vẫn tải được PDF khi offline sau khi app đã mở. */
+function canvasToJpegBytes(canvas) {
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+  const b64 = dataUrl.split(',')[1];
+  const raw = atob(b64);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+
+function pdfTextChunks(plan) {
+  const r = plan.readiness;
+  const uni = plan.university;
+  const chunks = [
+    { type: 'h1', text: `Lộ trình học bổng — ${uni.university}` },
+    { type: 'meta', text: `QS 2026 hạng ${uni.qs_2026_rank} · ${uni.country} · ${plan.tier.label} · ${DEGREE_LABELS[plan.profile.degree] || plan.profile.degree} · còn ${plan.profile.months} tháng` },
+    { type: 'p', text: `Bối cảnh học bổng: ${uni.scholarship_landscape}` },
+    { type: 'h2', text: `1. Điểm sẵn sàng: ${r.overall}/100 — ${r.verdict.label}` },
+    { type: 'p', text: `Sức mạnh hồ sơ ${r.profileScore}/100; tiếng Anh ${r.englishScore}/100; khả thi theo thời gian ${r.feasibility}%; thời lượng nên có khoảng ${r.monthsNeeded} tháng.` },
+    { type: 'h2', text: '2. Ba khoảng trống ưu tiên' },
+    ...r.focus.map((g, i) => ({ type: 'bullet', text: `#${i + 1} ${g.label}: hiện ${g.score}/100, mức tham chiếu ${g.target}, thiếu ${g.gap} điểm; trọng số ${round(g.weight * 100, 0)}%.` })),
+    { type: 'h2', text: '3. Timeline' },
+  ];
+
+  plan.timeline.forEach((phase, idx) => {
+    chunks.push({ type: 'h3', text: `${idx + 1}. ${phase.name} — ${phase.window} (${phase.span})` });
+    phase.objectives.forEach((o) => chunks.push({ type: 'bullet', text: o }));
+    chunks.push({ type: 'meta', text: 'Mốc phải đạt:' });
+    phase.milestones.forEach((m) => chunks.push({ type: 'bullet', text: m }));
+  });
+
+  chunks.push({ type: 'h2', text: `4. Hành động hằng tuần (${plan.weekly.total} giờ/tuần)` });
+  plan.weekly.blocks.forEach((b) => {
+    chunks.push({ type: 'h3', text: `${b.area} — ${b.hours}h/tuần` });
+    b.actions.forEach((a) => chunks.push({ type: 'bullet', text: a }));
+  });
+
+  chunks.push({ type: 'h2', text: '5. Checklist bằng chứng' });
+  plan.evidence.forEach((group) => {
+    chunks.push({ type: 'h3', text: `${group.label} — ${group.statusLabel}` });
+    group.items.forEach((item) => chunks.push({ type: 'checkbox', text: item }));
+  });
+
+  chunks.push({ type: 'h2', text: '6. Essay & thư giới thiệu' });
+  plan.essay.blocks.forEach((b) => chunks.push({ type: 'bullet', text: b.replace(/<[^>]+>/g, '') }));
+  chunks.push({ type: 'h3', text: 'Lỗi hay gặp' });
+  plan.essay.mistakes.forEach((m) => chunks.push({ type: 'bullet', text: m }));
+  chunks.push({ type: 'h3', text: 'Người viết thư giới thiệu' });
+  plan.essay.recommenders.forEach((rec) => chunks.push({ type: 'bullet', text: `${rec.area}: ${rec.guidance}` }));
+
+  chunks.push({ type: 'h2', text: `7. Đặc thù ${uni.country} & nguồn tài trợ` });
+  plan.countryNotes.forEach((n) => chunks.push({ type: 'bullet', text: n }));
+  plan.links.forEach((l) => chunks.push({ type: 'bullet', text: `${l.label}: ${l.url}` }));
+
+  chunks.push({ type: 'h2', text: '8. Rủi ro cần nhớ' });
+  plan.risks.forEach((risk) => chunks.push({ type: 'bullet', text: risk }));
+  chunks.push({ type: 'meta', text: `Tạo ngày ${plan.generatedAt}. Đây là kế hoạch tham khảo, không phải cam kết tuyển sinh/học bổng.` });
+  return chunks;
+}
+
+function makePlanCanvases(plan) {
+  const W = 794;
+  const H = 1123;
+  const M = 54;
+  const canvases = [];
+  let canvas;
+  let ctx;
+  let y;
+  let pageNo = 0;
+
+  function newPage() {
+    canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#0f766e';
+    ctx.fillRect(0, 0, W, 10);
+    y = M;
+    pageNo += 1;
+    canvases.push(canvas);
+  }
+
+  function font(type) {
+    if (type === 'h1') return '700 26px Arial, sans-serif';
+    if (type === 'h2') return '700 18px Arial, sans-serif';
+    if (type === 'h3') return '700 14px Arial, sans-serif';
+    if (type === 'meta') return '12px Arial, sans-serif';
+    return '13px Arial, sans-serif';
+  }
+
+  function color(type) {
+    if (type === 'h1' || type === 'h2') return '#10201d';
+    if (type === 'h3') return '#0f766e';
+    if (type === 'meta') return '#64736f';
+    return '#1f2f2b';
+  }
+
+  function wrap(text, maxWidth, type) {
+    ctx.font = font(type);
+    const words = String(text || '').replace(/\s+/g, ' ').trim().split(' ');
+    const lines = [];
+    let line = '';
+    words.forEach((word) => {
+      const test = line ? `${line} ${word}` : word;
+      if (ctx.measureText(test).width <= maxWidth || !line) line = test;
+      else { lines.push(line); line = word; }
+    });
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  function drawChunk(chunk) {
+    const type = chunk.type;
+    const prefix = type === 'bullet' ? '• ' : type === 'checkbox' ? '☐ ' : '';
+    const left = M + (prefix ? 16 : 0);
+    const maxWidth = W - M * 2 - (prefix ? 16 : 0);
+    const lineHeight = type === 'h1' ? 32 : type === 'h2' ? 24 : type === 'h3' ? 20 : 18;
+    const before = type === 'h1' ? 0 : type === 'h2' ? 18 : type === 'h3' ? 10 : 4;
+    const after = type === 'h1' ? 14 : type === 'h2' ? 8 : type === 'h3' ? 5 : 3;
+    const lines = wrap(chunk.text, maxWidth, type);
+    const needed = before + lines.length * lineHeight + after;
+    if (y + needed > H - M) newPage();
+    y += before;
+    ctx.font = font(type);
+    ctx.fillStyle = color(type);
+    lines.forEach((line, idx) => {
+      const x = idx === 0 ? left - (prefix ? 16 : 0) : left;
+      ctx.fillText(idx === 0 ? prefix + line : line, x, y);
+      y += lineHeight;
+    });
+    y += after;
+  }
+
+  newPage();
+  pdfTextChunks(plan).forEach(drawChunk);
+  canvases.forEach((c, idx) => {
+    const cctx = c.getContext('2d');
+    cctx.font = '11px Arial, sans-serif';
+    cctx.fillStyle = '#64736f';
+    cctx.fillText(`Scholarship Planner · ${idx + 1}/${canvases.length}`, M, H - 24);
+  });
+  return canvases;
+}
+
+function asciiBytes(str) {
+  const bytes = new Uint8Array(str.length);
+  for (let i = 0; i < str.length; i += 1) bytes[i] = str.charCodeAt(i) & 0xff;
+  return bytes;
+}
+
+function concatBytes(chunks) {
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  const out = new Uint8Array(total);
+  let pos = 0;
+  chunks.forEach((c) => { out.set(c, pos); pos += c.length; });
+  return out;
+}
+
+function makePdfFromJpegs(jpegs) {
+  const chunks = [asciiBytes('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n')];
+  const offsets = [0];
+  const addObj = (id, parts) => {
+    offsets[id] = chunks.reduce((n, c) => n + c.length, 0);
+    chunks.push(asciiBytes(`${id} 0 obj\n`));
+    parts.forEach((p) => chunks.push(typeof p === 'string' ? asciiBytes(p) : p));
+    chunks.push(asciiBytes('\nendobj\n'));
+  };
+  const pageIds = jpegs.map((_, i) => 3 + i * 3);
+  addObj(1, ['<< /Type /Catalog /Pages 2 0 R >>']);
+  addObj(2, [`<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`]);
+  jpegs.forEach((img, i) => {
+    const pageId = 3 + i * 3;
+    const contentId = pageId + 1;
+    const imageId = pageId + 2;
+    addObj(pageId, [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${A4_PT.width} ${A4_PT.height}] /Resources << /XObject << /Im${i} ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>`]);
+    const content = asciiBytes(`q\n${A4_PT.width} 0 0 ${A4_PT.height} 0 0 cm\n/Im${i} Do\nQ\n`);
+    addObj(contentId, [`<< /Length ${content.length} >>\nstream\n`, content, 'endstream']);
+    addObj(imageId, [`<< /Type /XObject /Subtype /Image /Width ${img.width} /Height ${img.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.bytes.length} >>\nstream\n`, img.bytes, '\nendstream']);
+  });
+  const startXref = chunks.reduce((n, c) => n + c.length, 0);
+  const maxObj = 2 + jpegs.length * 3;
+  chunks.push(asciiBytes(`xref\n0 ${maxObj + 1}\n0000000000 65535 f \n`));
+  for (let id = 1; id <= maxObj; id += 1) chunks.push(asciiBytes(`${String(offsets[id]).padStart(10, '0')} 00000 n \n`));
+  chunks.push(asciiBytes(`trailer\n<< /Size ${maxObj + 1} /Root 1 0 R >>\nstartxref\n${startXref}\n%%EOF\n`));
+  return new Blob([concatBytes(chunks)], { type: 'application/pdf' });
+}
+
+async function buildPlanPdfBlob(plan) {
+  const canvases = makePlanCanvases(plan);
+  const jpegs = canvases.map((canvas) => ({ width: canvas.width, height: canvas.height, bytes: canvasToJpegBytes(canvas) }));
+  return makePdfFromJpegs(jpegs);
+}
+
+function downloadPlanPdf(blob, filename) {
+  if (!(blob instanceof Blob) || !blob.size) throw new Error('file PDF rỗng');
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.rel = 'noopener';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return filename;
+}
+
+/* Đường chính: tạo Blob application/pdf và tải xuống. */
+async function exportPlanPdf(plan) {
+  const target = plan || state.plan;
+  if (!target) throw new Error('chưa có lộ trình nào để xuất');
+  const blob = await buildPlanPdfBlob(target);
+  return downloadPlanPdf(blob, planFileName(target));
+}
+
+/* Fallback: in tờ kế hoạch (người dùng chọn "Save as PDF"). */
+function printPlanFallback(plan) {
+  const target = plan || state.plan;
+  const frame = document.createElement('iframe');
+  if (!target || !('srcdoc' in frame)) { window.print(); return; }
+
+  frame.className = 'pdf-sheet-host';
+  frame.setAttribute('aria-hidden', 'true');
+  frame.setAttribute('title', 'Bản in lộ trình');
+  frame.addEventListener('load', () => {
+    try {
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    } catch (err) {
+      window.print();
+    }
+    window.setTimeout(() => frame.remove(), 60000);
+  });
+  frame.srcdoc = buildPrintablePlanHtml(target);
+  document.body.appendChild(frame);
+}
+
+function setExportNote(message, kind) {
+  const note = document.getElementById('export-status');
+  if (!note) return;
+  note.textContent = message;
+  note.dataset.kind = kind || 'info';
+}
+
+async function handleExportClick(btn) {
+  const plan = state.plan;
+  if (!plan) return;
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.setAttribute('aria-busy', 'true');
+  btn.textContent = 'Đang tạo PDF…';
+  setExportNote('Đang dựng file PDF, giữ tab này mở…', 'info');
+
+  try {
+    const filename = await exportPlanPdf(plan);
+    setExportNote(`Đã tải ${filename}.`, 'ok');
+  } catch (err) {
+    setExportNote(`Không tạo được PDF (${err.message}). Đang mở hộp thoại in — chọn "Save as PDF" để lưu file.`, 'warn');
+    printPlanFallback(plan);
+  } finally {
+    btn.disabled = false;
+    btn.removeAttribute('aria-busy');
+    btn.textContent = label;
+  }
 }
 
 /* ------------------------------------------------------------------ wiring */
@@ -900,12 +1427,13 @@ function init() {
     window.setTimeout(() => {
       try { localStorage.removeItem(STORAGE_KEY); } catch (err) { /* bỏ qua */ }
       document.getElementById('plan-output').innerHTML = '';
+      state.plan = null;
       renderSchoolContext(null);
       if (printBtn) printBtn.hidden = true;
     }, 0);
   });
 
-  if (printBtn) printBtn.addEventListener('click', () => window.print());
+  if (printBtn) printBtn.addEventListener('click', () => printPlanFallback(state.plan));
 
   loadData();
 }
