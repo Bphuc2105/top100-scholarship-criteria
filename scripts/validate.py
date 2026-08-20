@@ -16,6 +16,9 @@ required = [
     ROOT / 'README.md',
     ROOT / 'docs' / 'guide_vi.md',
     ROOT / 'docs' / 'methodology.md',
+    ROOT / 'index.html',
+    ROOT / 'assets' / 'js' / 'app.js',
+    ROOT / 'assets' / 'css' / 'styles.css',
 ]
 for p in required:
     if not p.exists(): fail(f'missing {p}')
@@ -37,4 +40,15 @@ for col in ['academic_excellence','research_publication','leadership_initiative'
 summary = json.loads((DATA / 'analysis_summary.json').read_text(encoding='utf-8'))
 if summary['top100_count'] != 100: fail('analysis top100 count mismatch')
 if summary['winner_profile_sample_size'] != len(winners): fail('analysis winner count mismatch')
-print(f"OK: {len(top)} universities, {len(winners)} winner profiles, {summary['countries_count']} countries/regions")
+
+index = (ROOT / 'index.html').read_text(encoding='utf-8')
+app = (ROOT / 'assets' / 'js' / 'app.js').read_text(encoding='utf-8')
+css = (ROOT / 'assets' / 'css' / 'styles.css').read_text(encoding='utf-8')
+for needle in ['target-university', 'profile-inputs', 'generate-plan', 'plan-output']:
+    if needle not in index: fail(f'planner UI missing {needle}')
+for needle in ['generateScholarshipPlan', 'calculateReadinessScore', 'renderPlan', 'top100_universities_scholarship_criteria.csv']:
+    if needle not in app: fail(f'planner logic missing {needle}')
+for needle in ['.plan-card', '.readiness-meter', '.timeline']:
+    if needle not in css: fail(f'planner style missing {needle}')
+
+print(f"OK: {len(top)} universities, {len(winners)} winner profiles, {summary['countries_count']} countries/regions, planner UI present")

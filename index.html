@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Scholarship Planner — Lộ trình săn học bổng top 100</title>
+<meta name="description" content="Chọn trường top 100, nhập hồ sơ hiện tại, nhận lộ trình săn học bổng theo tuần bằng tiếng Việt." />
+<link rel="stylesheet" href="assets/css/styles.css" />
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <div>
+      <p class="eyebrow">QS World University Rankings 2026 · 100 trường</p>
+      <h1>Scholarship Planner</h1>
+      <p class="lede">Chọn một trường mục tiêu, nhập tín hiệu hồ sơ hiện tại, nhận lộ trình từng bước để đi tới đó.</p>
+    </div>
+    <button type="button" id="print-plan" class="btn btn-ghost" hidden>In / lưu PDF</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <p class="disclaimer" role="note">
+    <strong>Lưu ý quan trọng:</strong> đây là công cụ <em>hỗ trợ lập kế hoạch</em> dựa trên dữ liệu công khai và pattern
+    tín hiệu từ hồ sơ người đã đạt học bổng. Kết quả <strong>không phải dự đoán đỗ và không phải cam kết tuyển sinh</strong>.
+    Điều kiện, deadline và mức tài trợ thật luôn phải kiểm tra lại trên trang chính thức của trường.
+  </p>
+
+  <div id="load-status" class="notice" hidden></div>
+
+  <form id="planner-form" novalidate>
+    <section class="card" aria-labelledby="step1-title">
+      <h2 id="step1-title"><span class="step-num">1</span> Trường mục tiêu</h2>
+      <div class="field-grid">
+        <div class="field field-wide">
+          <label for="target-university">Trường trong top 100</label>
+          <select id="target-university" name="target-university" required>
+            <option value="">Đang tải dữ liệu…</option>
+          </select>
+          <p class="hint">Danh sách lấy từ <code>data/top100_universities_scholarship_criteria.csv</code>.</p>
+        </div>
+        <div class="field">
+          <label for="degree-level">Bậc học nhắm tới</label>
+          <select id="degree-level" name="degree-level">
+            <option value="undergraduate">Undergraduate (cử nhân)</option>
+            <option value="master" selected>Master (thạc sĩ)</option>
+            <option value="phd">PhD / nghiên cứu</option>
+            <option value="mba">MBA / professional</option>
+          </select>
+        </div>
+      </div>
+      <div id="school-context" class="school-context" hidden></div>
+    </section>
+
+    <section class="card" aria-labelledby="step2-title">
+      <h2 id="step2-title"><span class="step-num">2</span> Hồ sơ hiện tại của bạn</h2>
+      <fieldset id="profile-inputs">
+        <legend class="sr-only">Tín hiệu hồ sơ</legend>
+        <div class="field-grid">
+          <div class="field">
+            <label for="gpa-value">GPA hiện tại</label>
+            <div class="input-row">
+              <input type="number" id="gpa-value" name="gpa-value" min="0" step="0.01" value="3.4" inputmode="decimal" />
+              <select id="gpa-scale" name="gpa-scale" aria-label="Thang điểm GPA">
+                <option value="4">/ 4.0</option>
+                <option value="4.3">/ 4.3</option>
+                <option value="10">/ 10</option>
+                <option value="100">/ 100</option>
+              </select>
+            </div>
+            <p class="hint">Điểm trung bình tích luỹ gần nhất.</p>
+          </div>
+
+          <div class="field">
+            <label for="academic-awards">Giải thưởng / thành tích học thuật</label>
+            <select id="academic-awards" name="academic-awards">
+              <option value="0">Chưa có</option>
+              <option value="35" selected>Học bổng khuyến khích, giải cấp trường</option>
+              <option value="65">Giải cấp quốc gia / honors, dean's list</option>
+              <option value="90">Giải quốc tế, olympiad, honors thesis xuất sắc</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="signal-research">Research / publication</label>
+            <select id="signal-research" name="signal-research">
+              <option value="0">Chưa làm nghiên cứu</option>
+              <option value="25" selected>Đồ án môn học, có tham gia lab</option>
+              <option value="50">Khoá luận / báo cáo hội thảo trong nước</option>
+              <option value="75">Bài hội nghị quốc tế hoặc đồng tác giả</option>
+              <option value="95">Publication trên tạp chí peer-reviewed / patent</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="signal-leadership">Leadership / initiative</label>
+            <select id="signal-leadership" name="signal-leadership">
+              <option value="0">Chưa có vai trò dẫn dắt</option>
+              <option value="30" selected>Thành viên tích cực CLB / dự án</option>
+              <option value="55">Trưởng nhóm, ban điều hành CLB</option>
+              <option value="80">Sáng lập tổ chức / dự án có kết quả đo được</option>
+              <option value="95">Dẫn dắt tổ chức quy mô lớn, có người kế nhiệm</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="signal-community">Community / public service</label>
+            <select id="signal-community" name="signal-community">
+              <option value="0">Chưa có</option>
+              <option value="30" selected>Tình nguyện ngắn hạn</option>
+              <option value="55">Dự án cộng đồng duy trì trên 6 tháng</option>
+              <option value="80">Chương trình có tác động đo được (số người hưởng lợi)</option>
+              <option value="95">Ảnh hưởng chính sách / nhân rộng ra nhiều địa phương</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="signal-global">Global / cross-cultural</label>
+            <select id="signal-global" name="signal-global">
+              <option value="0">Chưa có trải nghiệm quốc tế</option>
+              <option value="30" selected>Hội thảo, khoá học online quốc tế</option>
+              <option value="55">Exchange / summer school / cuộc thi quốc tế</option>
+              <option value="80">Học hoặc làm việc ở nước ngoài, nhóm đa quốc gia</option>
+              <option value="95">Nhiều năm làm việc xuyên quốc gia, ngôn ngữ thứ ba</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="signal-professional">Professional impact</label>
+            <select id="signal-professional" name="signal-professional">
+              <option value="0">Chưa đi làm</option>
+              <option value="30" selected>Thực tập / part-time</option>
+              <option value="55">1–2 năm full-time</option>
+              <option value="80">3+ năm, có thành tích/thăng tiến rõ ràng</option>
+              <option value="95">Vai trò quản lý, sản phẩm hoặc chính sách có ảnh hưởng</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="english-level">Chứng chỉ tiếng Anh</label>
+            <select id="english-level" name="english-level">
+              <option value="0">Chưa thi, chưa ôn</option>
+              <option value="25" selected>Đang ôn, chưa có điểm chính thức</option>
+              <option value="50">IELTS 6.0 / TOEFL 60–71</option>
+              <option value="70">IELTS 6.5 / TOEFL 79–89</option>
+              <option value="85">IELTS 7.0 / TOEFL 94–101</option>
+              <option value="100">IELTS 7.5+ / TOEFL 102+</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="months-until-deadline">Còn bao nhiêu tháng tới deadline</label>
+            <input type="number" id="months-until-deadline" name="months-until-deadline" min="1" max="36" step="1" value="12" inputmode="numeric" />
+            <p class="hint">Tính tới hạn nộp hồ sơ học bổng gần nhất bạn nhắm.</p>
+          </div>
+        </div>
+      </fieldset>
+    </section>
+
+    <div class="actions">
+      <button type="submit" id="generate-plan" class="btn btn-primary">Tạo lộ trình</button>
+      <button type="reset" id="reset-form" class="btn btn-ghost">Nhập lại</button>
+    </div>
+  </form>
+
+  <section id="plan-output" class="plan-output" aria-live="polite" tabindex="-1"></section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Nguồn dữ liệu: QS World University Rankings 2026 (top 100), Scholars4Dev, và 82 hồ sơ công khai Knight-Hennessy Scholars 2025.
+      Xem thêm <code>docs/methodology.md</code> và <code>docs/guide_vi.md</code>.</p>
+    <p>Công cụ tĩnh, không backend, không gửi dữ liệu đi đâu — mọi tính toán chạy trong trình duyệt của bạn.</p>
+  </div>
+</footer>
+
+<script src="assets/js/app.js" defer></script>
+</body>
+</html>

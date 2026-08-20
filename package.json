@@ -4,6 +4,7 @@
   "private": true,
   "description": "Dataset and Vietnamese guide for scholarship criteria at world top 100 universities, including public winner-profile signal statistics.",
   "scripts": {
+    "dev": "python3 -m http.server 5175 --bind 127.0.0.1",
     "build": "python3 scripts/build_datasets.py",
     "analyze": "python3 scripts/analyze.py",
     "test": "python3 scripts/validate.py"
